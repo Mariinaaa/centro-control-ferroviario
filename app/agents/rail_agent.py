@@ -2,7 +2,7 @@ import json
 import re
 
 from app import metrics
-from app.agents.guardrails import check, normalize
+from app.agents.guardrails import check, normalize, route_endpoints
 from app.agents.llm import LLMClient, LLMError
 from app.rag.knowledge import KnowledgeBase
 from app.state import NetworkState
@@ -35,7 +35,7 @@ class RailAgent:
         self._llm = llm
         self._severe = severe_delay_min
 
-    def _plan(self, question: str) -> list[tuple[str, str | None]]:
+    def _plan(self, question: str) -> list[tuple[str, object]]:
         q = normalize(question)
         calls: list[tuple[str, str | None]] = []
         if PROCEDURE_RE.search(q):
@@ -43,12 +43,15 @@ class RailAgent:
         match = TRAIN_RE.search(q)
         if match:
             calls.append(("buscar_tren", match.group(1) or match.group(2)))
+        route = route_endpoints(question)
+        if route:
+            calls.append(("buscar_ruta", route))
         if STATUS_RE.search(q) or not calls:
             calls.append(("estado_red", None))
             calls.append(("anomalias", None))
         return calls
 
-    def _run_tool(self, name: str, arg: str | None):
+    def _run_tool(self, name: str, arg):
         if name == "estado_red":
             return self._state.summary()
         if name == "anomalias":
@@ -58,9 +61,18 @@ class RailAgent:
                 {k: t[k] for k in ("trainCode", "product", "origin", "destination", "delay", "nextStation")}
                 for t in self._state.trains() if t.get("trainCode") == arg
             ][:5]
+        if name == "buscar_ruta":
+            a, b = normalize(arg[0]), normalize(arg[1])
+            return [
+                {k: t[k] for k in ("trainCode", "product", "origin", "destination", "delay", "nextStation")}
+                for t in self._state.trains()
+                if (a in normalize(t.get("origin") or "") and b in normalize(t.get("destination") or ""))
+                or (b in normalize(t.get("origin") or "") and a in normalize(t.get("destination") or ""))
+            ][:5]
         if name == "buscar_procedimiento":
             return self._kb.search(arg or "")
         raise ValueError(f"Herramienta no permitida: {name}")
+
 
     def _render(self, results: dict) -> str:
         lines: list[str] = []
@@ -87,6 +99,16 @@ class RailAgent:
                     )
             else:
                 lines.append("No encuentro ese tren en los datos actuales.")
+        if "buscar_ruta" in results:
+            trains = results["buscar_ruta"]
+            if trains:
+                for t in trains:
+                    lines.append(
+                        f"Tren {t['trainCode']} ({t['product']}): {t['origin']} → {t['destination']}, "
+                        f"retraso {t['delay']} min, próxima parada {t['nextStation']}."
+                    )
+            else:
+                lines.append("No hay ahora mismo trenes de larga distancia en circulación entre esas estaciones.")
         if "buscar_procedimiento" in results:
             chunks = results["buscar_procedimiento"]
             if chunks:

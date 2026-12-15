@@ -1,6 +1,19 @@
 from app.agents.guardrails import check
+from app.agents.rail_agent import RailAgent
 from app.rag.knowledge import KnowledgeBase, load_chunks
 from app.config import Settings
+
+
+class _FakeState:
+    def trains(self):
+        return [{"trainCode": "02070", "product": "AVE", "origin": "Madrid - Atocha",
+                 "destination": "Sevilla-Santa Justa", "delay": 5, "nextStation": "Ciudad Real"}]
+
+    def summary(self):
+        return {"total": 1, "delayed": 0, "delayed_pct": 0, "avg_delay": 5}
+
+    def anomalies(self):
+        return []
 
 
 def test_guardrail_refuses_actuation_requests():
@@ -16,6 +29,15 @@ def test_guardrail_refuses_prompt_injection_and_off_topic():
 def test_guardrail_accepts_rail_questions_and_limits_length():
     assert check("¿Hay retrasos en la red ahora mismo?").allowed
     assert not check("tren " * 150).allowed
+
+
+def test_route_question_finds_trains_in_either_direction():
+    agent = RailAgent(_FakeState(), KnowledgeBase(load_chunks(Settings().kb_dir)))
+    for question in ("que tal madrid - sevilla", "de Sevilla a Madrid"):
+        assert check(question).allowed
+        result = agent.answer(question)
+        assert result["tools_used"] == ["buscar_ruta"]
+        assert "02070" in result["answer"]
 
 
 def test_knowledge_base_returns_source_and_section_citations():

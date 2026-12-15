@@ -20,6 +20,11 @@ DOMAIN = re.compile(
 )
 
 
+ROUTE = re.compile(
+    r"\b([a-z]{3,})\s*(?:-|hasta)\s*([a-z]{3,})\b|\bde\s+([a-z]{3,})\s+a\s+([a-z]{3,})\b"
+)
+
+
 @dataclass(frozen=True)
 class GuardrailResult:
     allowed: bool
@@ -47,6 +52,17 @@ def check(question: str) -> GuardrailResult:
             "Esta herramienta es solo de consulta; las decisiones operativas corresponden al "
             "personal de control autorizado según sus procedimientos.",
         )
-    if not DOMAIN.search(text):
+    if not DOMAIN.search(text) and not route_endpoints(text):
         return GuardrailResult(False, "Solo puedo responder sobre el estado de la red ferroviaria y sus procedimientos.")
     return GuardrailResult(True)
+
+
+def route_endpoints(text: str) -> tuple[str, str] | None:
+    """Devuelve (origen, destino) si la pregunta describe una ruta, p. ej. 'Madrid - Sevilla'."""
+    match = ROUTE.search(normalize(text))
+    if not match:
+        return None
+    groups = match.groups()
+    if groups[0]:
+        return groups[0], groups[1]
+    return groups[2], groups[3]
