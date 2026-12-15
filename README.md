@@ -17,7 +17,7 @@ de conocimiento y expone métricas de sistema y de red para monitorización.
 | Agente de IA con guardarraíles | `app/agents/rail_agent.py` con herramientas de solo lectura; `app/agents/guardrails.py` |
 | Base de conocimiento RAG con citas | `app/rag/knowledge.py` (TF-IDF sobre `data/procedimientos/*.md`, cita fichero y sección) |
 | Panel de estado de red y consulta en lenguaje natural | `app/static/` (mapa Leaflet, anomalías, avisos, chat) |
-| Monitorización (sistema y red) | `/metrics` (Prometheus) en `app/metrics.py`, Prometheus en `docker-compose.yml` |
+| Monitorización (sistema y red) | `/metrics` (Prometheus) en `app/metrics.py`, Prometheus y Grafana (dashboard en `grafana/dashboards`) en `docker-compose.yml` |
 | Modularidad, configuración externa, tests | `app/` por capas, variables de entorno (`.env.example`), `tests/` con pytest |
 | Docker y CI (opcional) | `Dockerfile`, `docker-compose.yml`, `.github/workflows/ci.yml` |
 
@@ -75,7 +75,7 @@ uvicorn app.main:create_app --factory --port 8000
 
 Abrir `http://localhost:8000` (panel) y `http://localhost:8000/docs` (API).
 
-Con Docker y Prometheus:
+Con Docker (aplicación, Prometheus y Grafana):
 
 ```bash
 docker compose up --build
@@ -84,6 +84,36 @@ docker compose up --build
 - Aplicación: `http://localhost:8000`
 - Métricas: `http://localhost:8000/metrics`
 - Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3000` (usuario `admin`, contraseña `admin` o `GRAFANA_ADMIN_PASSWORD`).
+  El datasource Prometheus y el dashboard «Centro de control ferroviario» se cargan automáticamente
+  desde `grafana/provisioning` y `grafana/dashboards`.
+
+### LLM local con Ollama (gratis)
+
+Con el LLM activo, cada consulta en lenguaje natural que pasa por el modelo incrementa
+`ccf_llm_tokens_total`, que se ve en el dashboard de Grafana.
+
+```bash
+ollama pull llama3.2:1b
+```
+
+En `.env` (nativo):
+
+```
+LLM_API_KEY=ollama
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_MODEL=llama3.2:1b
+```
+
+Con Docker no hace falta tocar nada: el contenedor usa `http://host.docker.internal:11434/v1` por defecto
+(variable `DOCKER_LLM_BASE_URL`). La primera consulta tras arrancar Ollama puede tardar más de 20 s
+mientras carga el modelo; si supera el tiempo, la respuesta cae al modo por reglas.
+
+## Consultas en lenguaje natural
+
+Ejemplos: «¿Hay retrasos en la red ahora mismo?», «¿Dónde está el tren 18014?»,
+«que tal madrid - sevilla» (trenes de larga distancia entre ambas estaciones),
+«¿Qué procedimiento sigo ante una incidencia con viajeros a bordo?» (cita el documento y la sección).
 
 ## Configuración
 
