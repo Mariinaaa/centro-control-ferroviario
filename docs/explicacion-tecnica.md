@@ -52,7 +52,7 @@ Se utiliza SQLite porque permite guardar información en un archivo sin necesida
  
 Se ha elegido RadarDeTrenes porque reúne en una misma API los datos que necesita el proyecto: posiciones de trenes, tableros de estaciones y avisos. Además, permite acceder a ellos sin necesidad de una clave o registro.
  
-Renfe Data también ofrece datos abiertos oficiales, pero habría que conectar y adaptar sus diferentes conjuntos de datos. En este proyecto se ha optado por RadarDeTrenes para simplificar esa conexión. No se ha realizado una comparación técnica completa con Trenalia.
+Renfe Data también ofrece datos abiertos oficiales, pero habría que conectar y adaptar sus diferentes conjuntos de datos. En este proyecto se ha optado por RadarDeTrenes para simplificar esa conexión.
  
 La API es gratuita, pero tiene límites de uso y hay que evitar enviar demasiadas peticiones. También se debe indicar que los datos proceden de RadarDeTrenes y mantener la referencia a las fuentes originales, Renfe y Adif. Si se reutilizan los datos, hay que respetar sus condiciones de uso y atribución.
  
@@ -96,17 +96,17 @@ Si la aplicación acaba de iniciarse y todavía no ha recibido datos nuevos, la 
  
 La herramienta permite detectar posibles problemas en los trenes y en las estaciones, como retrasos importantes o varios trenes afectados por una misma incidencia.
  
-Los valores que utiliza para detectar estos problemas se pueden cambiar. Por defecto, considera: retraso importante (a partir de 15 minutos), retraso crítico (a partir de 30 minutos) y grupo de trenes afectados (al menos 3 trenes).
+Los umbrales de detección se pueden cambiar mediante las variables de entorno `SEVERE_DELAY_MIN`, `CRITICAL_DELAY_MIN` y `CLUSTER_MIN`. Por defecto, considera: retraso importante (a partir de 15 minutos), retraso crítico (a partir de 30 minutos) y grupo de trenes afectados (al menos 3 trenes). Los colores del mapa no se actualizan con estas variables: utilizan límites fijos de 15 y 30 minutos.
  
 **¿Qué problemas puede detectar?**
  
-La herramienta detecta tres tipos de anomalías:
+Con los valores predeterminados, la herramienta detecta tres tipos de anomalías:
  
 - **Retrasos individuales:** detecta los trenes que llevan 15 minutos o más de retraso. Si llegan a 30 minutos, el problema se considera más grave.
 - **Varios trenes afectados:** detecta posibles problemas comunes cuando al menos 3 trenes retrasados tienen la misma próxima parada.
 - **Problemas en estaciones:** detecta incidencias cuando hay al menos 3 trenes retrasados en una estación y existe un aviso oficial relacionado.
  
-**Gravedad de los problemas:**
+**Gravedad de los problemas con los valores predeterminados:**
  
 - **Gravedad media:** cuando un tren tiene entre 15 y menos de 30 minutos de retraso, o cuando hay entre 3 y 5 trenes afectados por un mismo problema.
 - **Gravedad alta:** cuando un tren tiene 30 minutos o más de retraso, o cuando hay 6 o más trenes afectados por un mismo problema.
@@ -119,7 +119,7 @@ La lógica de esta función se encuentra en `app/analysis/anomalies.py`.
  
 La herramienta cuenta con un asistente que permite hacer preguntas sobre el estado de los trenes y la red ferroviaria.
  
-Este asistente puede: consultar el estado de los trenes y las anomalías, buscar un tren concreto, buscar trenes entre dos estaciones y consultar los procedimientos incluidos en el proyecto.
+Este asistente puede: consultar el estado de los trenes y las anomalías, buscar un tren concreto, buscar trenes por el origen y el destino del trayecto y consultar los procedimientos incluidos en el proyecto. La búsqueda de rutas admite ambos sentidos, pero no busca paradas intermedias.
  
 **¿Cómo funciona el asistente?**
  
@@ -184,7 +184,7 @@ Estos colores sirven para identificar rápidamente qué trenes llevan más retra
  
 Las anomalías también aparecen con colores según su gravedad: **rojo** (problemas graves) y **naranja** (problemas de gravedad media).
  
-Además, si se intenta consultar una estación y todavía no hay información disponible, la página muestra un mensaje indicando que aún no hay datos. Si la consulta funciona, pero no hay salidas registradas, aparecen los encabezados de la tabla sin información.
+Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, aparecen los encabezados de la tabla sin filas de salidas.
  
 ## 8. Métricas y Grafana
  
