@@ -184,7 +184,7 @@ Estos colores sirven para identificar rápidamente qué trenes llevan más retra
  
 Las anomalías también aparecen con colores según su gravedad: **rojo** (problemas graves) y **naranja** (problemas de gravedad media).
  
-Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, aparecen los encabezados de la tabla sin filas de salidas.
+Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, la tabla se queda vacía.
  
 ## 8. Métricas y Grafana
  
