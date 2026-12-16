@@ -1,20 +1,22 @@
 # Explicación técnica del centro de control.
  
-## 1. Que hace la herramienta
+## 1. Qué hace la herramienta
  
 Este proyecto sirve para ver cómo están funcionando los trenes de larga distancia. Muestra en un mapa dónde están los trenes, si llevan retraso y si hay algún problema.
  
 También permite ver información de algunas estaciones y hacer preguntas sobre los trenes, sus rutas (por ejemplo, Madrid-Sevilla), posibles retrasos o incidencias.
  
-El proyecto toma como referencia Trenes.pro, pero obtiene la información de RadarDeTrenes. Los procedimientos que aparecen son ejemplos para explicar cómo funciona la herramienta. No son instrucciones oficiales de Renfe o Adif.
+El proyecto toma como punto de partida la idea de Trenes.pro de consultar la situación de los trenes en un mapa. A partir de esa referencia, desarrolla una herramienta propia que obtiene los datos de RadarDeTrenes, no de Trenes.pro, y que también incluye información de estaciones y avisos, detección de anomalías, un asistente y herramientas de monitorización. Los procedimientos que aparecen son ejemplos para explicar cómo funciona la herramienta. No son instrucciones oficiales de Renfe o Adif.
  
-## 2. Como se obtienen, limpian y guardan los datos
+**Repositorio de GitHub:** https://github.com/Mariinaaa/centro-control-ferroviario (público).
+ 
+## 2. Cómo se obtienen, limpian y guardan los datos
  
 La herramienta obtiene información de los trenes a través de RadarDeTrenes. Para ello, se conecta a su página de datos (API) sin necesidad de contraseña.
  
 De esta página obtiene tres tipos de información:
  
-| Dirección | Información que obtiene |
+| Endpoint | Información que obtiene |
 |---|---|
 | `/fleet?type=ld` | Información de los trenes de larga distancia |
 | `/stations/{code}/board-renfe` | Horarios y salidas de los trenes de una estación |
@@ -33,7 +35,7 @@ Por ejemplo:
 - Comprueba que las coordenadas estén dentro de una zona geográfica aproximada.
 - Si un tren aparece con un retraso negativo, lo cambia a cero.
  
-De esta manera, intenta que la información que se muestra sea lo más correcta posible.
+Así se evitan errores comunes en la información que se muestra.
  
 **Cómo se guarda la información:**
  
@@ -64,7 +66,7 @@ La página web y el asistente consultan la información guardada en la propia ap
  
 En el archivo `app/main.py` se encuentran las rutas que permiten acceder a las diferentes funciones:
  
-| Ruta | Para que sirve |
+| Ruta | Para qué sirve |
 |---|---|
 | `/` | Muestra la página principal |
 | `/api/status` | Muestra el estado general de la aplicación |
@@ -151,9 +153,9 @@ Este sistema utiliza 7 documentos guardados en la carpeta `data/procedimientos/`
 - Selecciona como máximo los 2 resultados más relacionados con la pregunta.
 - Indica el nombre del documento y el apartado de donde ha obtenido la información.
  
-De esta manera, el asistente puede responder preguntas utilizando la información de los documentos y mostrar de dónde procede cada respuesta.
+Así, el asistente puede responder preguntas utilizando la información de los documentos y mostrar de dónde procede cada respuesta.
  
-Es importante recordar que estos procedimientos son ejemplos orientativos y no documentos oficiales de Renfe o Adif.
+Estos procedimientos son ejemplos orientativos y no documentos oficiales de Renfe o Adif.
  
 ## 7. Interfaz web
  
@@ -174,13 +176,13 @@ La página obtiene los datos de la propia aplicación e intenta actualizarlos au
  
 El mapa utiliza OpenStreetMap para mostrar la ubicación de los trenes.
  
-Los trenes aparecen con diferentes colores según su retraso: verde azulado (menos de 15 minutos), naranja (entre 15 y menos de 30 minutos), rojo (30 minutos o más).
+Los trenes aparecen con diferentes colores según su retraso: **verde azulado** (menos de 15 minutos), **naranja** (entre 15 y menos de 30 minutos) y **rojo** (30 minutos o más).
  
 Estos colores sirven para identificar rápidamente qué trenes llevan más retraso.
  
 **Avisos y estaciones:**
  
-Las anomalías también aparecen con colores según su gravedad: **rojo** (problemas graves) y naranja (problemas de gravedad media).
+Las anomalías también aparecen con colores según su gravedad: **rojo** (problemas graves) y **naranja** (problemas de gravedad media).
  
 Además, si se intenta consultar una estación y todavía no hay información disponible, la página muestra un mensaje indicando que aún no hay datos. Si la consulta funciona, pero no hay salidas registradas, aparecen los encabezados de la tabla sin información.
  
@@ -256,5 +258,4 @@ Durante el desarrollo se tomaron varias decisiones para mejorar el funcionamient
  
 El proyecto no utiliza herramientas específicas de infraestructura como código (IaC), como Terraform o Ansible. Se utiliza Docker Compose para iniciar los servicios de la aplicación, pero no se ha desarrollado una configuración completa de infraestructura mediante herramientas de IaC.
  
-Como conclusión, estas decisiones buscan que la herramienta sea sencilla de utilizar, fácil de instalar y que pueda seguir funcionando aunque haya problemas con algunos de sus componentes.
- 
+Estas decisiones buscan que la herramienta sea sencilla de utilizar, fácil de instalar y que pueda seguir funcionando aunque haya problemas con algunos de sus componentes.
