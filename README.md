@@ -30,8 +30,10 @@ de conocimiento y expone métricas de sistema y de red para monitorización.
 - Otras fuentes del enunciado (Renfe Data, Trenalia) quedan como ampliación; el código está
   preparado para añadir clientes en `app/data/`.
 
-Los textos de la API llegan con codificación incorrecta (UTF-8 leído como latin-1). La función
-`fix_text` de `app/data/cleaning.py` lo corrige antes de guardar o mostrar datos.
+La función `fix_text` de `app/data/cleaning.py` repara texto con codificación doble (UTF-8 leído
+como latin-1) si aparece. En las pruebas con datos reales de la API no fue necesario.
+
+El mapa usa teselas de OpenStreetMap y la librería Leaflet (cargada desde unpkg).
 
 ## Arquitectura
 
