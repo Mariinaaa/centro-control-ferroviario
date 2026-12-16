@@ -11,3 +11,6 @@ NETWORK_DELAYED_PCT = Gauge("ccf_network_delayed_percent", "Porcentaje de trenes
 ACTIVE_ANOMALIES = Gauge("ccf_active_anomalies", "Anomalías activas")
 AGENT_REQUESTS = Counter("ccf_agent_requests_total", "Consultas al agente", ["mode", "outcome"])
 LLM_TOKENS = Counter("ccf_llm_tokens_total", "Tokens consumidos por el LLM", ["kind"])
+# Las series con etiquetas no existen hasta el primer incremento; se crean a 0 para que Prometheus las exponga desde el arranque.
+for _kind in ("prompt", "completion"):
+    LLM_TOKENS.labels(_kind)
