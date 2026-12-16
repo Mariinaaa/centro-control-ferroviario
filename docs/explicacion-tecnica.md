@@ -18,13 +18,13 @@ La ingesta consulta la API pública de RadarDeTrenes (`https://radardetrenes.com
 
 El cliente está en `app/data/radar_client.py` y envía la cabecera `User-Agent` configurada mediante `RADAR_USER_AGENT`; la API puede responder 403 si no se identifica el cliente. La frecuencia se configura en `app/config.py`: flota cada 60 segundos, tableros cada 120 y avisos cada 300. Las estaciones de referencia son `60000`, `71801` y `17000` (Atocha, Sants y Sol).
 
-En `app/data/cleaning.py`, `fix_text` intenta reparar cadenas con codificación UTF-8 interpretada como latin-1. `clean_fleet` normaliza la flota y descarta trenes sin identificador o coordenadas válidas. Las coordenadas fuera del recuadro aproximado de España peninsular, Baleares y Canarias se descartan; los retrasos negativos se limitan a cero.
+En `app/data/cleaning.py`, `fix_text` intenta reparar cadenas con codificación UTF-8 interpretada como latin-1. `clean_fleet` normaliza la flota y descarta trenes sin identificador o sin coordenadas numéricas dentro del intervalo de latitud 27–44,5 y longitud −19–5. Es un rectángulo aproximado que incluye la península, Baleares y Canarias, pero también zonas fuera de España; no comprueba fronteras. Los retrasos negativos se limitan a cero.
 
 El estado operativo más reciente vive en memoria (`app/state.py`); los resúmenes periódicos se guardan en SQLite, en `data/historico.db`, que está excluido de Git. El histórico contiene resúmenes de red y se usa, entre otras cosas, para comparar el porcentaje de retrasos con su referencia reciente; no es un archivo de posiciones individuales de cada tren.
 
-**¿Por qué memoria y SQLite?** La memoria ofrece lecturas rápidas del último estado a la API, al mapa y al agente, sin consultar la base de datos en cada petición. SQLite conserva resúmenes entre reinicios y aporta una serie histórica sencilla para analizar desviaciones. Son responsabilidades distintas: estado operativo actual frente a histórico compacto. Tras reiniciar, el estado en memoria empieza vacío y se vuelve a poblar con la ingesta.
+La API y el agente leen el estado actual de la memoria, mientras que SQLite guarda los resúmenes para poder consultarlos después de un reinicio. El estado en memoria empieza vacío al arrancar y se vuelve a poblar con la ingesta.
 
-SQLite se eligió frente a una base de datos cliente-servidor como PostgreSQL porque el prototipo solo necesita persistir snapshots pequeños y consultarlos localmente; no requiere desplegar ni administrar un servicio de base de datos aparte. Es suficiente para este uso y facilita la puesta en marcha, pero el archivo local y la concurrencia limitada no son una solución para cargas altas o varios nodos.
+SQLite permite trabajar con un archivo local sin desplegar un servidor de base de datos. Esa sencillez puede ser útil para un prototipo, aunque habría que valorar otras opciones, como PostgreSQL, si aumentaran la concurrencia o el número de nodos. Esta comparación es una valoración de diseño, no una razón de la elección que pueda deducirse del código.
 
 ## 3. Arquitectura y API
 
@@ -45,11 +45,11 @@ Una tarea en segundo plano consulta RadarDeTrenes, limpia las respuestas, actual
 | `/api/health` | Disponibilidad básica del proceso API |
 | `/metrics` | Métricas para Prometheus |
 
-**¿Qué pasa si RadarDeTrenes está caído?** El cliente reintenta las llamadas que fallan por errores de transporte, 429 o 5xx y registra los errores. La API sigue funcionando, pero muestra el último estado que se pudo guardar; ese dato puede quedar obsoleto. La información del estado de ingesta y su último error se consulta en `/api/status` o `/api/system`. `/api/health` solo confirma que responde el proceso, no que la fuente externa esté disponible. Si el proceso acaba de arrancar sin una ingesta exitosa, el estado operativo estará vacío. El histórico SQLite no reconstruye ese estado en memoria.
+Si RadarDeTrenes falla, el cliente reintenta las llamadas afectadas por errores de transporte, 429 o 5xx y registra los errores. La API puede seguir mostrando el último estado guardado, aunque los datos queden desactualizados. El estado de la ingesta y su último error se consultan en `/api/status` o `/api/system`. `/api/health` solo confirma que responde el proceso, no que la fuente externa esté disponible. Si el proceso acaba de arrancar sin una ingesta exitosa, el estado operativo estará vacío: el histórico SQLite no lo reconstruye.
 
 **Justificación de tecnologías.** FastAPI integra las rutas HTTP con los modelos de petición Pydantic, valida la consulta del chat y genera la documentación interactiva de la API en `/docs`; encaja con una API pequeña implementada en Python. Para el mapa se usa Leaflet, que permite representar posiciones y marcadores en el navegador sin crear un servicio geográfico propio. La interfaz carga Leaflet desde un CDN y usa teselas de OpenStreetMap.
 
-Para recuperar procedimientos se usa TF-IDF con similitud coseno, en vez de embeddings: el corpus es pequeño y estático, y la búsqueda léxica se ejecuta localmente sin modelo ni servicio adicional. Los fragmentos conservan documento y sección para poder citarlos. El coste de esa sencillez es que la recuperación depende de que la consulta comparta vocabulario con el texto y no capta relaciones semánticas como lo harían embeddings.
+Para recuperar procedimientos se usa TF-IDF con similitud coseno. La búsqueda se ejecuta localmente y los fragmentos conservan documento y sección para poder citarlos. Como depende del vocabulario compartido, puede perder resultados cuando la consulta usa otras palabras. Los embeddings serían otra opción para la búsqueda semántica, pero el código no permite saber si se compararon ambas alternativas antes de elegir.
 
 Prometheus recoge por *scraping* las métricas expuestas en `/metrics` y Grafana las presenta en un dashboard aprovisionado desde archivos. Se eligieron juntos para separar la instrumentación de la aplicación de la consulta y visualización de series temporales, y para poder levantar el conjunto con Docker Compose.
 
@@ -69,7 +69,7 @@ La lógica está en `app/analysis/anomalies.py`. El histórico también permite 
 
 El agente, en `app/agents/rail_agent.py`, tiene herramientas de solo lectura para consultar estado y anomalías, buscar un tren, buscar servicios entre dos estaciones y recuperar procedimientos. `_plan` selecciona las herramientas mediante reglas, tanto en modo reglas como en modo LLM. Con los resultados, `_render` redacta la respuesta determinista; si hay `LLM_API_KEY`, el modelo solo redacta a partir de esos resultados. Ante un error del LLM, se utiliza la respuesta por reglas. Las respuestas redactadas por el LLM incluyen un aviso de que la información es orientativa.
 
-**¿Qué ventaja tiene que el modelo no decida qué herramienta usar?** La selección queda controlada y predecible por reglas, en vez de depender de una decisión probabilística del modelo. Así se limita qué datos y operaciones se solicitan y se mantiene el mismo plan de consulta en ambos modos; el LLM solo reformula resultados ya obtenidos.
+La selección de herramientas queda determinada por reglas y sigue el mismo plan en ambos modos. El LLM no elige las operaciones: redacta una respuesta a partir de los resultados obtenidos.
 
 `app/agents/guardrails.py` aplica, antes de consultar herramientas, estas barreras:
 
@@ -88,7 +88,9 @@ El cliente HTTP del LLM tiene un timeout de 20 segundos. Si la llamada falla, el
 
 Los archivos de `app/static/` implementan una página adaptable de una sola vista con: KPIs de circulación, retrasos y avisos; mapa Leaflet de trenes; listas de anomalías y avisos oficiales; tablero de salidas seleccionable por estación; estado del sistema y enlace a métricas; y formulario de consulta en lenguaje natural con citas. Los datos se obtienen de la API local y la vista intenta refrescar sus componentes cada 30 segundos.
 
-El mapa usa teselas de OpenStreetMap y círculos como marcadores. La función `colorFor` de `app/static/app.js` asigna verde azulado a retrasos menores de 15 minutos, naranja a retrasos severos desde 15 minutos y rojo a retrasos críticos desde 30 minutos, de acuerdo con los umbrales predeterminados del backend. La lista de anomalías también distingue severidad: rojo para `alta` y naranja para `media`. Si aún no hay datos de un tablero, la interfaz muestra un mensaje en vez de presentar una tabla vacía.
+El mapa usa teselas de OpenStreetMap y círculos como marcadores. La función `colorFor` de `app/static/app.js` asigna verde azulado a retrasos menores de 15 minutos, naranja desde 15 y rojo desde 30. Estos límites están escritos en JavaScript: coinciden con los valores predeterminados del backend, pero no cambian automáticamente si se modifica su configuración.
+
+La lista de anomalías usa rojo para la severidad `alta` y naranja para `media`, según los estilos de `app/static/index.html`. Si falla la petición del tablero de una estación, por ejemplo porque aún no hay datos, la interfaz muestra «Sin datos de esta estación todavía». Si la petición responde correctamente con una lista vacía, muestra las cabeceras sin filas.
 
 ## 8. Métricas y Grafana
 
@@ -105,7 +107,7 @@ El dashboard `grafana/dashboards/centro_control.json` tiene 11 paneles. Docker C
 
 `docker compose up --build` levanta tres servicios: la aplicación, Prometheus y Grafana. Para conectar Ollama desde la aplicación en Docker se usa `DOCKER_LLM_BASE_URL` (por defecto, `http://host.docker.internal:11434/v1`); `localhost` dentro del contenedor apunta al propio contenedor, no al ordenador anfitrión. La configuración de Docker usa `llama3.2:1b` como modelo predeterminado.
 
-El workflow `.github/workflows/ci.yml` se ejecuta en `push` y `pull_request`. El trabajo de pruebas usa Python 3.12 y `pytest -q`; el trabajo Docker construye la imagen después de que pasen las pruebas. En el historial consultado, la ejecución **#2**, sobre el commit `ac226ac`, terminó correctamente (verde). La ejecución **#1** falló porque faltaba `pytest.ini`; ese archivo ya está en el repositorio actual.
+El workflow `.github/workflows/ci.yml` se ejecuta en `push` y `pull_request`. El trabajo de pruebas usa Python 3.12 y `pytest -q`; el trabajo Docker construye la imagen después de que pasen las pruebas. El resultado de cada ejecución y sus posibles reintentos se puede consultar en la pestaña Actions del repositorio.
 
 El repositorio contiene 19 pruebas: 5 en `test_agent.py`, 4 en `test_analysis.py`, 6 en `test_api.py` y 4 en `test_cleaning.py`. Cubren guardarraíles, rutas y citas; detección y resumen de anomalías; endpoints, chat y métricas; y limpieza de datos.
 
@@ -115,15 +117,15 @@ El repositorio contiene 19 pruebas: 5 en `test_agent.py`, 4 en `test_analysis.py
 
 - **Acceso a la fuente externa:** los tableros pueden responder 403 si la petición no identifica al cliente. El `User-Agent` se centralizó en la configuración (`RADAR_USER_AGENT`) en vez de dispersarlo por las llamadas.
 - **Datos inestables o temporalmente indisponibles:** se reintentan errores de transporte, 429 y respuestas 5xx. La API sigue sirviendo el último estado conocido y expone la salud de la ingesta para que los consumidores puedan reconocer que los datos podrían estar obsoletos; un fallo externo no se confunde con que el proceso API esté caído.
-- **Codificación de texto:** se incorporó `fix_text` para reparar el caso de texto UTF-8 interpretado como latin-1. Es una corrección defensiva; no implica que todos los datos reales recibidos presenten ese problema.
+- **Codificación de texto:** `fix_text` intenta reparar texto UTF-8 interpretado como latin-1. Si no puede hacerlo, conserva el valor original.
 - **Series de métricas ausentes:** los contadores etiquetados pueden no existir hasta que se incrementan. Se inicializan las etiquetas de tokens y algunos paneles usan `or vector(0)` para que el dashboard no quede vacío antes del primer evento.
-- **Reproducibilidad de pruebas:** `pytest.ini` fija la configuración de pytest; su ausencia causó el fallo de la ejecución #1, mientras que la #2 pasó con el archivo ya incorporado.
+- **Configuración de pruebas:** `pytest.ini` fija la configuración de pytest para ejecutar las pruebas del repositorio.
 
 ### Decisiones de diseño
 
 - **Estado en memoria e histórico separados:** las peticiones frecuentes de la interfaz y del agente leen `NetworkState`; SQLite conserva snapshots resumidos para la línea base de anomalías. No se guardan posiciones individuales ni se reconstruye el estado en memoria desde el histórico al arrancar.
 - **Plan del agente determinista:** reglas eligen las herramientas de solo lectura y el LLM, si está habilitado, solo redacta a partir de sus resultados. El fallback a reglas, junto con los guardarraíles, evita que una indisponibilidad o una salida del modelo cambie el conjunto de operaciones disponibles.
-- **Recuperación simple y trazable:** TF-IDF es suficiente para el pequeño conjunto local de procedimientos y conserva citas; se acepta a cambio que no resuelva bien consultas con vocabulario distinto al de los documentos.
+- **Recuperación con citas:** TF-IDF busca entre los procedimientos locales y devuelve la fuente y la sección; puede no encontrar un texto relacionado si la consulta emplea un vocabulario diferente.
 - **Despliegue opcional reproducible:** Docker Compose reúne aplicación, Prometheus y Grafana, y los archivos de aprovisionamiento cargan datasource y dashboard. El repositorio no incluye Terraform, Ansible ni otra herramienta de IaC; por eso se describe como despliegue Compose, no como infraestructura gestionada por IaC.
 
 ---
