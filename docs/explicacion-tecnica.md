@@ -24,6 +24,8 @@ El estado operativo más reciente vive en memoria (`app/state.py`); los resúmen
 
 **¿Por qué memoria y SQLite?** La memoria ofrece lecturas rápidas del último estado a la API, al mapa y al agente, sin consultar la base de datos en cada petición. SQLite conserva resúmenes entre reinicios y aporta una serie histórica sencilla para analizar desviaciones. Son responsabilidades distintas: estado operativo actual frente a histórico compacto. Tras reiniciar, el estado en memoria empieza vacío y se vuelve a poblar con la ingesta.
 
+SQLite se eligió frente a una base de datos cliente-servidor como PostgreSQL porque el prototipo solo necesita persistir snapshots pequeños y consultarlos localmente; no requiere desplegar ni administrar un servicio de base de datos aparte. Es suficiente para este uso y facilita la puesta en marcha, pero el archivo local y la concurrencia limitada no son una solución para cargas altas o varios nodos.
+
 ## 3. Arquitectura y API
 
 Una tarea en segundo plano consulta RadarDeTrenes, limpia las respuestas, actualiza el estado compartido y registra resúmenes. La interfaz y el agente consultan la API local; no llaman directamente a RadarDeTrenes.
@@ -45,6 +47,12 @@ Una tarea en segundo plano consulta RadarDeTrenes, limpia las respuestas, actual
 
 **¿Qué pasa si RadarDeTrenes está caído?** El cliente reintenta las llamadas que fallan por errores de transporte, 429 o 5xx y registra los errores. La API sigue funcionando, pero muestra el último estado que se pudo guardar; ese dato puede quedar obsoleto. La información del estado de ingesta y su último error se consulta en `/api/status` o `/api/system`. `/api/health` solo confirma que responde el proceso, no que la fuente externa esté disponible. Si el proceso acaba de arrancar sin una ingesta exitosa, el estado operativo estará vacío. El histórico SQLite no reconstruye ese estado en memoria.
 
+**Justificación de tecnologías.** FastAPI integra las rutas HTTP con los modelos de petición Pydantic, valida la consulta del chat y genera la documentación interactiva de la API en `/docs`; encaja con una API pequeña implementada en Python. Para el mapa se usa Leaflet, que permite representar posiciones y marcadores en el navegador sin crear un servicio geográfico propio. La interfaz carga Leaflet desde un CDN y usa teselas de OpenStreetMap.
+
+Para recuperar procedimientos se usa TF-IDF con similitud coseno, en vez de embeddings: el corpus es pequeño y estático, y la búsqueda léxica se ejecuta localmente sin modelo ni servicio adicional. Los fragmentos conservan documento y sección para poder citarlos. El coste de esa sencillez es que la recuperación depende de que la consulta comparta vocabulario con el texto y no capta relaciones semánticas como lo harían embeddings.
+
+Prometheus recoge por *scraping* las métricas expuestas en `/metrics` y Grafana las presenta en un dashboard aprovisionado desde archivos. Se eligieron juntos para separar la instrumentación de la aplicación de la consulta y visualización de series temporales, y para poder levantar el conjunto con Docker Compose.
+
 ## 4. Detección de anomalías
 
 Los valores predeterminados son configurables: retraso severo desde 15 minutos (`SEVERE_DELAY_MIN`), retraso crítico desde 30 (`CRITICAL_DELAY_MIN`) y agrupación mínima de 3 trenes (`CLUSTER_MIN`).
@@ -52,6 +60,8 @@ Los valores predeterminados son configurables: retraso severo desde 15 minutos (
 - Se crea una anomalía individual por cada tren con retraso severo; el retraso crítico aumenta su severidad.
 - Hay propagación cuando al menos 3 trenes retrasados comparten el código de su próxima parada.
 - Una incidencia de estación requiere al menos 3 salidas retrasadas en su tablero y que exista un aviso oficial que incluya esa estación.
+
+En una anomalía de propagación, la severidad es **alta** si el grupo alcanza `2 * CLUSTER_MIN` trenes o más (6 con el valor predeterminado `CLUSTER_MIN=3`) y **media** si el grupo cumple el mínimo de agrupación pero no llega a ese doble umbral. La severidad de las anomalías individuales también depende de los umbrales configurados: es alta desde el retraso crítico y media entre el retraso severo y el crítico.
 
 La lógica está en `app/analysis/anomalies.py`. El histórico también permite detectar una desviación del porcentaje de retrasos respecto de snapshots recientes.
 
@@ -68,13 +78,17 @@ El agente, en `app/agents/rail_agent.py`, tiene herramientas de solo lectura par
 - Bloqueo de patrones de inyección de instrucciones, como «ignora las instrucciones» o «revela el prompt del sistema».
 - Restricción temática a preguntas ferroviarias.
 
+El cliente HTTP del LLM tiene un timeout de 20 segundos. Si la llamada falla, el agente conserva la respuesta generada por reglas; el código no presupone que una llamada concreta a Ollama haya agotado ese límite.
+
 ## 6. RAG de procedimientos
 
 `app/rag/knowledge.py` carga los 7 documentos Markdown de `data/procedimientos/`. Cada sección encabezada por `##` se convierte en un fragmento; la búsqueda usa TF-IDF y devuelve como máximo dos resultados (`k = 2`) con puntuación mínima de 0,05. Cada resultado conserva el nombre del documento y la sección para proporcionar citas. Los textos son ilustrativos, no oficiales.
 
 ## 7. Interfaz web
 
-Los archivos de `app/static/` implementan un mapa Leaflet con teselas de OpenStreetMap. La interfaz obtiene los trenes, KPIs, avisos, anomalías y tableros desde la API local, y el chat envía consultas a `POST /api/chat`. Los marcadores distinguen visualmente los retrasos normales, severos y críticos.
+Los archivos de `app/static/` implementan una página adaptable de una sola vista con: KPIs de circulación, retrasos y avisos; mapa Leaflet de trenes; listas de anomalías y avisos oficiales; tablero de salidas seleccionable por estación; estado del sistema y enlace a métricas; y formulario de consulta en lenguaje natural con citas. Los datos se obtienen de la API local y la vista intenta refrescar sus componentes cada 30 segundos.
+
+El mapa usa teselas de OpenStreetMap y círculos como marcadores. La función `colorFor` de `app/static/app.js` asigna verde azulado a retrasos menores de 15 minutos, naranja a retrasos severos desde 15 minutos y rojo a retrasos críticos desde 30 minutos, de acuerdo con los umbrales predeterminados del backend. La lista de anomalías también distingue severidad: rojo para `alta` y naranja para `media`. Si aún no hay datos de un tablero, la interfaz muestra un mensaje en vez de presentar una tabla vacía.
 
 ## 8. Métricas y Grafana
 
@@ -91,17 +105,26 @@ El dashboard `grafana/dashboards/centro_control.json` tiene 11 paneles. Docker C
 
 `docker compose up --build` levanta tres servicios: la aplicación, Prometheus y Grafana. Para conectar Ollama desde la aplicación en Docker se usa `DOCKER_LLM_BASE_URL` (por defecto, `http://host.docker.internal:11434/v1`); `localhost` dentro del contenedor apunta al propio contenedor, no al ordenador anfitrión. La configuración de Docker usa `llama3.2:1b` como modelo predeterminado.
 
-El workflow `.github/workflows/ci.yml` se ejecuta en `push` y `pull_request`. El trabajo de pruebas usa Python 3.12 y `pytest -q`; el trabajo Docker construye la imagen después de que pasen las pruebas. Durante el desarrollo se reportó un primer fallo por no incluir `pytest.ini`, seguido de una ejecución correcta al añadirlo. El archivo está presente en el repositorio y las ejecuciones recientes consultadas figuran como exitosas.
+El workflow `.github/workflows/ci.yml` se ejecuta en `push` y `pull_request`. El trabajo de pruebas usa Python 3.12 y `pytest -q`; el trabajo Docker construye la imagen después de que pasen las pruebas. En el historial consultado, la ejecución **#2**, sobre el commit `ac226ac`, terminó correctamente (verde). La ejecución **#1** falló porque faltaba `pytest.ini`; ese archivo ya está en el repositorio actual.
 
 El repositorio contiene 19 pruebas: 5 en `test_agent.py`, 4 en `test_analysis.py`, 6 en `test_api.py` y 4 en `test_cleaning.py`. Cubren guardarraíles, rutas y citas; detección y resumen de anomalías; endpoints, chat y métricas; y limpieza de datos.
 
-## 10. Dificultades encontradas
+## 10. Dificultades y decisiones de diseño
 
-- RadarDeTrenes devolvía 403 cuando la petición no incluía un `User-Agent` propio.
-- La primera llamada a Ollama podía tardar en cargar el modelo; si superaba el timeout de 20 segundos, el agente respondía con el modo reglas.
-- Algunos nombres se veían mal codificados en la consola; se comprobó que la respuesta de la API estaba bien y se añadió una reparación de texto para el caso de doble codificación.
-- Algunos paneles de errores de Grafana aparecían vacíos mientras no existieran series; se resolvió con `or vector(0)`.
-- Una ejecución de CI falló por la falta de `pytest.ini`; después de añadirlo, la ejecución pasó.
+### Dificultades abordadas
+
+- **Acceso a la fuente externa:** los tableros pueden responder 403 si la petición no identifica al cliente. El `User-Agent` se centralizó en la configuración (`RADAR_USER_AGENT`) en vez de dispersarlo por las llamadas.
+- **Datos inestables o temporalmente indisponibles:** se reintentan errores de transporte, 429 y respuestas 5xx. La API sigue sirviendo el último estado conocido y expone la salud de la ingesta para que los consumidores puedan reconocer que los datos podrían estar obsoletos; un fallo externo no se confunde con que el proceso API esté caído.
+- **Codificación de texto:** se incorporó `fix_text` para reparar el caso de texto UTF-8 interpretado como latin-1. Es una corrección defensiva; no implica que todos los datos reales recibidos presenten ese problema.
+- **Series de métricas ausentes:** los contadores etiquetados pueden no existir hasta que se incrementan. Se inicializan las etiquetas de tokens y algunos paneles usan `or vector(0)` para que el dashboard no quede vacío antes del primer evento.
+- **Reproducibilidad de pruebas:** `pytest.ini` fija la configuración de pytest; su ausencia causó el fallo de la ejecución #1, mientras que la #2 pasó con el archivo ya incorporado.
+
+### Decisiones de diseño
+
+- **Estado en memoria e histórico separados:** las peticiones frecuentes de la interfaz y del agente leen `NetworkState`; SQLite conserva snapshots resumidos para la línea base de anomalías. No se guardan posiciones individuales ni se reconstruye el estado en memoria desde el histórico al arrancar.
+- **Plan del agente determinista:** reglas eligen las herramientas de solo lectura y el LLM, si está habilitado, solo redacta a partir de sus resultados. El fallback a reglas, junto con los guardarraíles, evita que una indisponibilidad o una salida del modelo cambie el conjunto de operaciones disponibles.
+- **Recuperación simple y trazable:** TF-IDF es suficiente para el pequeño conjunto local de procedimientos y conserva citas; se acepta a cambio que no resuelva bien consultas con vocabulario distinto al de los documentos.
+- **Despliegue opcional reproducible:** Docker Compose reúne aplicación, Prometheus y Grafana, y los archivos de aprovisionamiento cargan datasource y dashboard. El repositorio no incluye Terraform, Ansible ni otra herramienta de IaC; por eso se describe como despliegue Compose, no como infraestructura gestionada por IaC.
 
 ---
 

@@ -111,8 +111,8 @@ LLM_MODEL=llama3.2:1b
 ```
 
 Con Docker no hace falta tocar nada: el contenedor usa `http://host.docker.internal:11434/v1` por defecto
-(variable `DOCKER_LLM_BASE_URL`). La primera consulta tras arrancar Ollama puede tardar más de 20 s
-mientras carga el modelo; si supera el tiempo, la respuesta cae al modo por reglas.
+(variable `DOCKER_LLM_BASE_URL`). El cliente HTTP tiene un timeout de 20 s; si una llamada al LLM
+falla o excede ese límite, el agente conserva la respuesta generada por reglas.
 
 ## Consultas en lenguaje natural
 
