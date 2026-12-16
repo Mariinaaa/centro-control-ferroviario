@@ -24,7 +24,7 @@
       "id": 3, "type": "timeseries", "title": "Errores HTTP 5xx (req/s)",
       "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum(rate(ccf_http_requests_total{status=~\"5..\"}[5m]))", "legendFormat": "5xx" }]
+      "targets": [{ "refId": "A", "expr": "sum(rate(ccf_http_requests_total{status=~\"5..\"}[5m])) or vector(0)", "legendFormat": "5xx" }]
     },
     {
       "id": 4, "type": "timeseries", "title": "Llamadas a RadarDeTrenes por resultado (req/s)",
@@ -63,16 +63,16 @@
       "targets": [{ "refId": "A", "expr": "sum by (mode, outcome) (rate(ccf_agent_requests_total[5m]))", "legendFormat": "{{mode}} / {{outcome}}" }]
     },
     {
-      "id": 10, "type": "timeseries", "title": "Tokens del modelo (últimos 15 min)",
+      "id": 10, "type": "timeseries", "title": "Tokens del modelo acumulados",
       "gridPos": { "x": 12, "y": 21, "w": 12, "h": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum by (kind) (increase(ccf_llm_tokens_total[15m]))", "legendFormat": "{{kind}}" }]
+      "targets": [{ "refId": "A", "expr": "sum by (kind) (ccf_llm_tokens_total)", "legendFormat": "{{kind}}" }]
     },
     {
       "id": 11, "type": "timeseries", "title": "Errores de ingesta (errores/s)",
       "gridPos": { "x": 0, "y": 29, "w": 24, "h": 6 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum by (job) (rate(ccf_ingest_errors_total[5m]))", "legendFormat": "{{job}}" }]
+      "targets": [{ "refId": "A", "expr": "sum by (job) (rate(ccf_ingest_errors_total[5m])) or vector(0)", "legendFormat": "errores" }]
     }
   ]
 }
