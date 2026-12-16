@@ -9,6 +9,9 @@ de conocimiento y expone métricas de sistema y de red para monitorización.
 > circulación, no ejecuta acciones y no sustituye a los procedimientos oficiales de Adif o Renfe.
 > Los documentos de `data/procedimientos/` son material ilustrativo, no protocolos oficiales.
 
+Consulta la [explicación técnica del proyecto](docs/explicacion-tecnica.md) para ver en detalle la
+ingesta, arquitectura, anomalías, agente, monitorización y las decisiones de diseño.
+
 ## Funcionalidades
 
 | Requisito de la entrega | Implementación |
