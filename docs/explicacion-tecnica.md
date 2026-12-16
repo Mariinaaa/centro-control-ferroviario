@@ -4,7 +4,7 @@
 
 Es un prototipo académico para observar el estado de trenes de larga distancia en España. Presenta en un mapa trenes y sus retrasos, KPIs de red, avisos y anomalías; también permite consultar tableros de algunas estaciones y hacer preguntas en lenguaje natural sobre el estado de la red, una ruta (por ejemplo, Madrid–Sevilla), un tren concreto o un procedimiento.
 
-La referencia citada en el enunciado es Trenes.pro. La fuente de datos conectada por esta implementación es RadarDeTrenes. Los procedimientos incluidos en el proyecto son ilustrativos: no son instrucciones oficiales de Renfe o Adif ni sustituyen las decisiones del personal de control.
+La implementación obtiene los datos de RadarDeTrenes. El PDF del enunciado no está incluido en el repositorio, así que aquí no se puede comprobar si cita Trenes.pro como referencia. Los procedimientos incluidos en el proyecto son ilustrativos: no son instrucciones oficiales de Renfe o Adif ni sustituyen las decisiones del personal de control.
 
 ## 2. Ingesta, limpieza y persistencia
 
@@ -16,7 +16,7 @@ La ingesta consulta la API pública de RadarDeTrenes (`https://radardetrenes.com
 | `/stations/{code}/board-renfe` | Salidas del tablero de una estación |
 | `/alerts` | Avisos de la red |
 
-El cliente está en `app/data/radar_client.py` y envía la cabecera `User-Agent` configurada mediante `RADAR_USER_AGENT`; la API puede responder 403 si no se identifica el cliente. La frecuencia se configura en `app/config.py`: flota cada 60 segundos, tableros cada 120 y avisos cada 300. Las estaciones de referencia son `60000`, `71801` y `17000` (Atocha, Sants y Sol).
+El cliente está en `app/data/radar_client.py` y envía la cabecera `User-Agent` configurada mediante `RADAR_USER_AGENT`; la API puede responder 403 si no se identifica el cliente. La frecuencia se configura en `app/config.py`: flota cada 60 segundos, tableros cada 120 y avisos cada 300. Las estaciones de referencia se identifican con los códigos `60000`, `71801` y `17000`. No incluyo sus nombres porque no he podido contrastar esa correspondencia con la documentación de RadarDeTrenes.
 
 En `app/data/cleaning.py`, `fix_text` intenta reparar cadenas con codificación UTF-8 interpretada como latin-1. `clean_fleet` normaliza la flota y descarta trenes sin identificador o sin coordenadas numéricas dentro del intervalo de latitud 27–44,5 y longitud −19–5. Es un rectángulo aproximado que incluye la península, Baleares y Canarias, pero también zonas fuera de España; no comprueba fronteras. Los retrasos negativos se limitan a cero.
 
@@ -24,7 +24,7 @@ El estado operativo más reciente vive en memoria (`app/state.py`); los resúmen
 
 La API y el agente leen el estado actual de la memoria, mientras que SQLite guarda los resúmenes para poder consultarlos después de un reinicio. El estado en memoria empieza vacío al arrancar y se vuelve a poblar con la ingesta.
 
-SQLite permite trabajar con un archivo local sin desplegar un servidor de base de datos. Esa sencillez puede ser útil para un prototipo, aunque habría que valorar otras opciones, como PostgreSQL, si aumentaran la concurrencia o el número de nodos. Esta comparación es una valoración de diseño, no una razón de la elección que pueda deducirse del código.
+El proyecto guarda el histórico en un archivo SQLite, que no requiere desplegar un servidor de base de datos. Si aumentaran la concurrencia o el número de nodos, podría valorarse una base de datos como PostgreSQL. Son características y posibilidades de estas tecnologías; el código no permite saber qué motivos personales llevaron a elegirlas.
 
 ## 3. Arquitectura y API
 
@@ -47,11 +47,11 @@ Una tarea en segundo plano consulta RadarDeTrenes, limpia las respuestas, actual
 
 Si RadarDeTrenes falla, el cliente reintenta las llamadas afectadas por errores de transporte, 429 o 5xx y registra los errores. La API puede seguir mostrando el último estado guardado, aunque los datos queden desactualizados. El estado de la ingesta y su último error se consultan en `/api/status` o `/api/system`. `/api/health` solo confirma que responde el proceso, no que la fuente externa esté disponible. Si el proceso acaba de arrancar sin una ingesta exitosa, el estado operativo estará vacío: el histórico SQLite no lo reconstruye.
 
-**Justificación de tecnologías.** FastAPI integra las rutas HTTP con los modelos de petición Pydantic, valida la consulta del chat y genera la documentación interactiva de la API en `/docs`; encaja con una API pequeña implementada en Python. Para el mapa se usa Leaflet, que permite representar posiciones y marcadores en el navegador sin crear un servicio geográfico propio. La interfaz carga Leaflet desde un CDN y usa teselas de OpenStreetMap.
+**Tecnologías utilizadas.** FastAPI integra las rutas HTTP con los modelos de petición Pydantic, valida la consulta del chat y genera la documentación interactiva de la API en `/docs`. Para el mapa se usa Leaflet, que representa posiciones y marcadores en el navegador; la interfaz carga la librería desde un CDN y usa teselas de OpenStreetMap.
 
 Para recuperar procedimientos se usa TF-IDF con similitud coseno. La búsqueda se ejecuta localmente y los fragmentos conservan documento y sección para poder citarlos. Como depende del vocabulario compartido, puede perder resultados cuando la consulta usa otras palabras. Los embeddings serían otra opción para la búsqueda semántica, pero el código no permite saber si se compararon ambas alternativas antes de elegir.
 
-Prometheus recoge por *scraping* las métricas expuestas en `/metrics` y Grafana las presenta en un dashboard aprovisionado desde archivos. Se eligieron juntos para separar la instrumentación de la aplicación de la consulta y visualización de series temporales, y para poder levantar el conjunto con Docker Compose.
+Prometheus recoge por *scraping* las métricas expuestas en `/metrics` y Grafana las presenta en un dashboard aprovisionado desde archivos. Docker Compose permite levantar la aplicación, Prometheus y Grafana como un conjunto.
 
 ## 4. Detección de anomalías
 
@@ -111,17 +111,11 @@ El workflow `.github/workflows/ci.yml` se ejecuta en `push` y `pull_request`. El
 
 El repositorio contiene 19 pruebas: 5 en `test_agent.py`, 4 en `test_analysis.py`, 6 en `test_api.py` y 4 en `test_cleaning.py`. Cubren guardarraíles, rutas y citas; detección y resumen de anomalías; endpoints, chat y métricas; y limpieza de datos.
 
-## 10. Dificultades y decisiones de diseño
+## 10. Incidencia y diseño
 
-### Dificultades abordadas
+Durante el desarrollo, el CI falló por un problema relacionado con la configuración de pytest. El archivo `pytest.ini` contiene ahora la configuración que utiliza el repositorio para ejecutar las pruebas.
 
-- **Acceso a la fuente externa:** los tableros pueden responder 403 si la petición no identifica al cliente. El `User-Agent` se centralizó en la configuración (`RADAR_USER_AGENT`) en vez de dispersarlo por las llamadas.
-- **Datos inestables o temporalmente indisponibles:** se reintentan errores de transporte, 429 y respuestas 5xx. La API sigue sirviendo el último estado conocido y expone la salud de la ingesta para que los consumidores puedan reconocer que los datos podrían estar obsoletos; un fallo externo no se confunde con que el proceso API esté caído.
-- **Codificación de texto:** `fix_text` intenta reparar texto UTF-8 interpretado como latin-1. Si no puede hacerlo, conserva el valor original.
-- **Series de métricas ausentes:** los contadores etiquetados pueden no existir hasta que se incrementan. Se inicializan las etiquetas de tokens y algunos paneles usan `or vector(0)` para que el dashboard no quede vacío antes del primer evento.
-- **Configuración de pruebas:** `pytest.ini` fija la configuración de pytest para ejecutar las pruebas del repositorio.
-
-### Decisiones de diseño
+### Características de diseño
 
 - **Estado en memoria e histórico separados:** las peticiones frecuentes de la interfaz y del agente leen `NetworkState`; SQLite conserva snapshots resumidos para la línea base de anomalías. No se guardan posiciones individuales ni se reconstruye el estado en memoria desde el histórico al arrancar.
 - **Plan del agente determinista:** reglas eligen las herramientas de solo lectura y el LLM, si está habilitado, solo redacta a partir de sus resultados. El fallback a reglas, junto con los guardarraíles, evita que una indisponibilidad o una salida del modelo cambie el conjunto de operaciones disponibles.
