@@ -8,7 +8,7 @@ También permite ver información de algunas estaciones y hacer preguntas sobre 
  
 El proyecto toma como punto de partida la idea de Trenes.pro de consultar la situación de los trenes en un mapa. A partir de esa referencia, desarrolla una herramienta propia que obtiene los datos de RadarDeTrenes, no de Trenes.pro, y que también incluye información de estaciones y avisos, detección de anomalías, un asistente y herramientas de monitorización. Los procedimientos que aparecen son ejemplos para explicar cómo funciona la herramienta. No son instrucciones oficiales de Renfe o Adif.
 
-Como Trenes.pro, el mapa representa los retrasos con colores. La aplicación no muestra un tablero de llegadas con demora: el de estaciones solo contiene salidas. Tampoco consulta una fuente de incidencias de Adif por separado; muestra los avisos recibidos de RadarDeTrenes.
+El mapa representa los retrasos con colores. La aplicación no muestra un tablero de llegadas con demora: el de estaciones solo contiene salidas. Tampoco consulta una fuente de incidencias de Adif por separado; muestra los avisos recibidos de RadarDeTrenes.
  
 **Repositorio de GitHub:** https://github.com/Mariinaaa/centro-control-ferroviario (público).
  
@@ -37,7 +37,7 @@ Por ejemplo:
 - Comprueba que las coordenadas estén dentro de una zona geográfica aproximada.
 - Si un tren aparece con un retraso negativo, lo cambia a cero.
  
-Con estas comprobaciones se reducen errores comunes en la información que se muestra.
+Así se evita mostrar, por ejemplo, un tren sin ubicación válida.
  
 **Cómo se guarda la información:**
  
@@ -58,7 +58,7 @@ Renfe Data también ofrece datos abiertos oficiales, pero habría que conectar y
 
 La aplicación tampoco consulta Trenalia. Se ha concentrado la integración en RadarDeTrenes para obtener las posiciones, las salidas y los avisos desde una sola API; añadir otras fuentes queda como posible ampliación.
  
-La API es gratuita, pero tiene límites de uso y hay que evitar enviar demasiadas peticiones. También se debe indicar que los datos proceden de RadarDeTrenes y mantener la referencia a las fuentes originales, Renfe y Adif. Si se reutilizan los datos, hay que respetar sus condiciones de uso y atribución.
+Para evitar peticiones innecesarias, la aplicación actualiza los datos con los intervalos indicados y reintenta las consultas ante errores de conexión, respuestas 429 o errores 5xx. Antes de reutilizar los datos, convendría consultar las condiciones de uso y atribución de RadarDeTrenes y de las fuentes originales.
  
 ## 3. Cómo está organizada la herramienta y cómo funciona su API
  
@@ -74,9 +74,9 @@ En el archivo `app/main.py` se encuentran las rutas que permiten acceder a las d
 |---|---|
 | `/` | Muestra la página principal |
 | `/api/status` | Muestra el estado general de la aplicación |
-| `/api/trains` | Muestra los trenes y sus retrasos. |
+| `/api/trains` | Muestra los trenes y sus retrasos |
 | `/api/anomalies` | Muestra los posibles problemas detectados |
-| `/api/alerts` | Muestra los avisos de la red. |
+| `/api/alerts` | Muestra los avisos de la red |
 | `/api/stations/{code}/board` | Muestra las salidas de una estación |
 | `/api/system` | Muestra información del funcionamiento de la aplicación |
 | `/api/chat` | Permite hacer preguntas al asistente |
@@ -134,7 +134,7 @@ Primero, analiza la pregunta y decide qué información necesita consultar. Desp
  
 Si está conectado a un modelo de inteligencia artificial, este ayuda a redactar la respuesta utilizando la información obtenida. Si la inteligencia artificial falla, el asistente puede responder igualmente utilizando sus propias reglas.
  
-Se ha elegido este funcionamiento para que las consultas sean más controladas y seguras. Las reglas deciden qué herramientas se pueden utilizar y la inteligencia artificial solamente ayuda a explicar los resultados, sin decidir por su cuenta qué operaciones realizar.
+Las reglas deciden qué herramientas se pueden utilizar; la inteligencia artificial ayuda a explicar los resultados, pero no decide qué operaciones realizar.
  
 **Medidas de seguridad:**
  
@@ -185,13 +185,13 @@ El mapa utiliza OpenStreetMap para mostrar la ubicación de los trenes.
  
 Los trenes aparecen con diferentes colores según su retraso: **verde azulado** (menos de 15 minutos), **naranja** (entre 15 y menos de 30 minutos) y **rojo** (30 minutos o más).
  
-Estos colores sirven para identificar rápidamente qué trenes llevan más retraso.
+Así se puede distinguir en el mapa qué trenes llevan más retraso.
  
 **Avisos y estaciones:**
  
 Las anomalías también aparecen con colores según su gravedad: **rojo** (problemas graves) y **naranja** (problemas de gravedad media).
  
-Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, la tabla muestra los encabezados sin filas de salidas: JavaScript crea esos encabezados al recibir la respuesta.
+Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, la tabla muestra los encabezados sin filas de salidas.
  
 ## 8. Métricas y Grafana
  
@@ -224,7 +224,7 @@ Al ejecutar `docker compose up --build`, se inician tres servicios:
 - **Prometheus:** recoge los datos sobre el funcionamiento.
 - **Grafana:** muestra esos datos mediante gráficos.
  
-También se puede conectar la aplicación con Ollama para utilizar inteligencia artificial. Para ello, se configura la dirección de conexión y se utiliza `llama3.2:1b` como modelo predeterminado.
+También se puede conectar la aplicación con Ollama para utilizar inteligencia artificial. Para ello, se configura la dirección de conexión. En Docker Compose, el modelo predeterminado es `llama3.2:1b`; fuera de Docker, la configuración de la aplicación usa `gpt-4o-mini` por defecto. Ambos se pueden cambiar mediante `LLM_MODEL`.
  
 **Pruebas automáticas:**
  
@@ -250,7 +250,7 @@ Durante el desarrollo del proyecto aparecieron algunas dificultades que fue nece
 **Problemas encontrados:**
  
 - **Conexión con RadarDeTrenes:** al principio, la API podía devolver un error 403 porque no identificaba correctamente la aplicación. Se solucionó configurando una cabecera llamada `User-Agent`, que permite identificar al cliente que realiza las peticiones.
-- **Problemas con las pruebas:** al ejecutar las pruebas automáticas en GitHub Actions apareció un error relacionado con la búsqueda de los módulos del proyecto. Para solucionarlo, se creó y configuró el archivo `pytest.ini`, añadiendo `pythonpath = .`. Esto permite que Python encuentre los archivos y módulos del proyecto al ejecutar las pruebas.
+- **Configuración de las pruebas:** el archivo `pytest.ini` incluye `pythonpath = .` para que Python encuentre los módulos del proyecto al ejecutar las pruebas. No se ha podido consultar el registro de la ejecución inicial de GitHub Actions, por lo que no se puede precisar su error.
  
 **Decisiones de diseño:**
  
@@ -266,4 +266,4 @@ Durante el desarrollo se tomaron varias decisiones para mejorar el funcionamient
  
 El proyecto no utiliza herramientas específicas de infraestructura como código (IaC), como Terraform o Ansible. Se utiliza Docker Compose para iniciar los servicios de la aplicación, pero no se ha desarrollado una configuración completa de infraestructura mediante herramientas de IaC.
  
-Estas decisiones buscan que la herramienta sea sencilla de utilizar, fácil de instalar y que pueda seguir funcionando aunque haya problemas con algunos de sus componentes.
+Con esta configuración se pueden iniciar los servicios juntos y consultar los últimos datos recibidos aunque falle temporalmente la conexión con RadarDeTrenes.
