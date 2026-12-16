@@ -7,6 +7,8 @@ Este proyecto sirve para ver cómo están funcionando los trenes de larga distan
 También permite ver información de algunas estaciones y hacer preguntas sobre los trenes, sus rutas (por ejemplo, Madrid-Sevilla), posibles retrasos o incidencias.
  
 El proyecto toma como punto de partida la idea de Trenes.pro de consultar la situación de los trenes en un mapa. A partir de esa referencia, desarrolla una herramienta propia que obtiene los datos de RadarDeTrenes, no de Trenes.pro, y que también incluye información de estaciones y avisos, detección de anomalías, un asistente y herramientas de monitorización. Los procedimientos que aparecen son ejemplos para explicar cómo funciona la herramienta. No son instrucciones oficiales de Renfe o Adif.
+
+Como Trenes.pro, el mapa representa los retrasos con colores. La aplicación no muestra un tablero de llegadas con demora: el de estaciones solo contiene salidas. Tampoco consulta una fuente de incidencias de Adif por separado; muestra los avisos recibidos de RadarDeTrenes.
  
 **Repositorio de GitHub:** https://github.com/Mariinaaa/centro-control-ferroviario (público).
  
@@ -35,7 +37,7 @@ Por ejemplo:
 - Comprueba que las coordenadas estén dentro de una zona geográfica aproximada.
 - Si un tren aparece con un retraso negativo, lo cambia a cero.
  
-Así se evitan errores comunes en la información que se muestra.
+Con estas comprobaciones se reducen errores comunes en la información que se muestra.
  
 **Cómo se guarda la información:**
  
@@ -53,6 +55,8 @@ Se utiliza SQLite porque permite guardar información en un archivo sin necesida
 Se ha elegido RadarDeTrenes porque reúne en una misma API los datos que necesita el proyecto: posiciones de trenes, tableros de estaciones y avisos. Además, permite acceder a ellos sin necesidad de una clave o registro.
  
 Renfe Data también ofrece datos abiertos oficiales, pero habría que conectar y adaptar sus diferentes conjuntos de datos. En este proyecto se ha optado por RadarDeTrenes para simplificar esa conexión.
+
+La aplicación tampoco consulta Trenalia. Se ha concentrado la integración en RadarDeTrenes para obtener las posiciones, las salidas y los avisos desde una sola API; añadir otras fuentes queda como posible ampliación.
  
 La API es gratuita, pero tiene límites de uso y hay que evitar enviar demasiadas peticiones. También se debe indicar que los datos proceden de RadarDeTrenes y mantener la referencia a las fuentes originales, Renfe y Adif. Si se reutilizan los datos, hay que respetar sus condiciones de uso y atribución.
  
@@ -87,10 +91,14 @@ Si la aplicación acaba de iniciarse y todavía no ha recibido datos nuevos, la 
  
 ### Tecnologías utilizadas
  
+- **Python:** es el lenguaje principal de la aplicación. Se utiliza para obtener y procesar los datos, servir la API y ejecutar el asistente; permite reunir estas tareas con las bibliotecas utilizadas en el proyecto.
 - **FastAPI:** se utiliza para crear las rutas que permiten acceder a la información. Se ha elegido porque funciona con Python, permite comprobar los datos recibidos y facilita la creación de la API.
 - **Leaflet:** permite mostrar los trenes en un mapa utilizando OpenStreetMap. Se ha elegido porque es sencillo y permite mostrar las posiciones sin tener que crear un sistema de mapas propio.
 - **TF-IDF:** permite buscar información en los documentos del proyecto y encontrar los textos más relacionados con las preguntas. Se ha elegido porque permite realizar búsquedas de forma local, sin necesitar otro servicio externo.
+- **Cliente compatible con OpenAI y Ollama:** el cliente HTTP de `app/agents/llm.py` permite conectar el asistente con una API de modelos compatible, como Ollama. Esta opción permite usar un modelo local para redactar respuestas; el cliente configura un tiempo de espera de 20 segundos y, si falla, el asistente recurre a sus reglas.
 - **Prometheus y Grafana:** permiten controlar el funcionamiento de la aplicación y mostrar los resultados mediante gráficos. Se han elegido porque trabajan juntos y permiten ver fácilmente los datos y posibles errores.
+- **Docker y Docker Compose:** Docker ejecuta la aplicación en un contenedor y Compose define la aplicación, Prometheus y Grafana como servicios. Se utilizan para poder iniciar los tres juntos con un solo comando y mantener su configuración en el proyecto.
+- **pytest y GitHub Actions:** pytest ejecuta las pruebas automáticas y GitHub Actions las ejecuta en cada `push` o solicitud de extracción, antes de comprobar la construcción de la imagen Docker. Esto permite detectar errores y verificar la imagen de forma automática.
  
 ## 4. Detección de anomalías
  
@@ -100,18 +108,17 @@ Los umbrales de detección se pueden cambiar mediante las variables de entorno `
  
 **¿Qué problemas puede detectar?**
  
-Con los valores predeterminados, la herramienta detecta tres tipos de anomalías:
+Con los valores predeterminados, la herramienta detecta estos tipos de anomalías:
  
 - **Retrasos individuales:** detecta los trenes que llevan 15 minutos o más de retraso. Si llegan a 30 minutos, el problema se considera más grave.
 - **Varios trenes afectados:** detecta posibles problemas comunes cuando al menos 3 trenes retrasados tienen la misma próxima parada.
 - **Problemas en estaciones:** detecta incidencias cuando hay al menos 3 trenes retrasados en una estación y existe un aviso oficial relacionado.
+- **Desviación de la red:** compara el porcentaje actual de trenes retrasados con la mediana de los registros anteriores. Necesita al menos 5 registros y genera una alerta cuando el porcentaje alcanza tanto el 10 % como el doble de la referencia.
  
 **Gravedad de los problemas con los valores predeterminados:**
  
 - **Gravedad media:** cuando un tren tiene entre 15 y menos de 30 minutos de retraso, o cuando hay entre 3 y 5 trenes afectados por un mismo problema.
-- **Gravedad alta:** cuando un tren tiene 30 minutos o más de retraso, o cuando hay 6 o más trenes afectados por un mismo problema.
- 
-Además, la herramienta compara los retrasos actuales con los datos anteriores para detectar si la situación de la red ha empeorado.
+- **Gravedad alta:** cuando un tren tiene 30 minutos o más de retraso, cuando hay 6 o más trenes afectados por un mismo problema, o cuando se detecta una desviación de la red o una incidencia de estación.
  
 La lógica de esta función se encuentra en `app/analysis/anomalies.py`.
  
@@ -127,7 +134,7 @@ Primero, analiza la pregunta y decide qué información necesita consultar. Desp
  
 Si está conectado a un modelo de inteligencia artificial, este ayuda a redactar la respuesta utilizando la información obtenida. Si la inteligencia artificial falla, el asistente puede responder igualmente utilizando sus propias reglas.
  
-Se ha elegido este funcionamiento para que las consultas sean más controladas y seguras. Las reglas deciden qué herramientas se pueden utilizar y la inteligencia artificial solamente ayuda a explicar los resultados. Así se evita que el modelo decida por su cuenta qué operaciones realizar.
+Se ha elegido este funcionamiento para que las consultas sean más controladas y seguras. Las reglas deciden qué herramientas se pueden utilizar y la inteligencia artificial solamente ayuda a explicar los resultados, sin decidir por su cuenta qué operaciones realizar.
  
 **Medidas de seguridad:**
  
@@ -153,7 +160,7 @@ Este sistema utiliza 7 documentos guardados en la carpeta `data/procedimientos/`
 - Selecciona como máximo los 2 resultados más relacionados con la pregunta.
 - Indica el nombre del documento y el apartado de donde ha obtenido la información.
  
-Así, el asistente puede responder preguntas utilizando la información de los documentos y mostrar de dónde procede cada respuesta.
+El asistente utiliza esos fragmentos para responder y mostrar de dónde procede la información.
  
 Estos procedimientos son ejemplos orientativos y no documentos oficiales de Renfe o Adif.
  
@@ -184,7 +191,7 @@ Estos colores sirven para identificar rápidamente qué trenes llevan más retra
  
 Las anomalías también aparecen con colores según su gravedad: **rojo** (problemas graves) y **naranja** (problemas de gravedad media).
  
-Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, la tabla se queda vacía.
+Si el servidor no tiene tablero para la estación, responde con un error 404 y la página muestra «Sin datos de esta estación todavía.». La página también muestra ese mensaje ante otros errores de consulta. Si la consulta funciona, pero no hay salidas registradas, la tabla muestra los encabezados sin filas de salidas: JavaScript crea esos encabezados al recibir la respuesta.
  
 ## 8. Métricas y Grafana
  
@@ -194,7 +201,7 @@ La herramienta utiliza **Prometheus y Grafana** para controlar cómo funciona la
  
 Se recogen dos tipos de datos:
  
-- **Funcionamiento de la aplicación:** número de peticiones recibidas, errores, conexiones con RadarDeTrenes, consultas al asistente y uso de la inteligencia artificial.
+- **Funcionamiento de la aplicación:** número de peticiones recibidas, latencia HTTP por ruta (`ccf_http_request_seconds`), errores, conexiones con RadarDeTrenes, consultas al asistente y uso de la inteligencia artificial.
 - **Estado de los trenes:** número de trenes en circulación, trenes con retraso, porcentaje de retrasos y anomalías detectadas.
  
 > También se controla el uso de la inteligencia artificial mediante un contador de tokens. Si no se utiliza el modelo, no se suman nuevos tokens. Este contador es acumulado, por lo que solo permanece en cero si no ha habido ninguna llamada correcta al modelo desde que se inició la aplicación.
@@ -252,6 +259,7 @@ Durante el desarrollo se tomaron varias decisiones para mejorar el funcionamient
 - **Guardar los datos de dos formas:** la información actual de los trenes se guarda en la memoria de la aplicación, mientras que los resúmenes se almacenan en SQLite para poder consultar datos anteriores.
 - **Funcionamiento del asistente:** el asistente utiliza unas reglas para decidir qué información consultar. Si se utiliza inteligencia artificial, esta solo ayuda a redactar las respuestas, pero no puede realizar operaciones ni controlar los trenes.
 - **Búsqueda de procedimientos:** la herramienta busca información en los documentos del proyecto y muestra de qué documento y apartado obtiene los resultados. Sin embargo, puede tener dificultades para encontrar información si se utilizan palabras diferentes a las de los documentos.
+- **Colores y umbrales:** los umbrales de anomalías se pueden configurar, pero los colores del mapa están fijados en 15 y 30 minutos. Si se cambian los umbrales, el color y la gravedad pueden dejar de coincidir; habría que adaptar también el mapa para mantenerlos sincronizados.
 - **Facilidad de instalación:** se utiliza Docker Compose para iniciar la aplicación, Prometheus y Grafana de forma conjunta, sin tener que configurar cada servicio por separado.
  
 **Infraestructura como código (IaC):**
